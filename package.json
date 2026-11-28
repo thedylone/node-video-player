@@ -9,8 +9,9 @@
     "scripts": {
         "dev": "vite",
         "build": "tsc && vite build",
-        "build:server": "vite build --ssr src/server/main.ts --outDir dist-server",
+        "build:server": "vite build --ssr --outDir dist-server",
         "start": "node dist-server/main.js",
+        "thumbnails": "node dist-server/thumbnails-main.js",
         "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
         "typecheck": "tsc && tsc -p tsconfig.node.json",
         "test": "vitest run",

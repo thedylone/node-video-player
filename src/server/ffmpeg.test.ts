@@ -1,6 +1,5 @@
 import * as fs from "fs";
 import * as path from "path";
-import request from "supertest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { loadServer, TestServer } from "./test-server";
 
@@ -226,124 +225,133 @@ describe("THUMBNAIL_AT", () => {
     });
 });
 
-describe("POST /api/thumbnails/regenerate", () => {
-    const regenerate = (body: object) =>
-        request(server.app)
-            .post("/api/thumbnails/regenerate")
-            .send(body)
-            .then((res) => res);
+// P6-02
+describe("npm run thumbnails", () => {
+    /** runs the command, finishing each thumbnail with finish. */
+    const run = async (
+        args: string[],
+        finish: (job: Job) => void = succeed
+    ) => {
+        const { run } = await import("./thumbnails");
+        const lines: string[] = [];
+        let code: number | undefined;
+        const done = run(args, (line) => lines.push(line)).then(
+            (c) => (code = c)
+        );
+        // finish thumbnails as the command starts them, until it ends
+        let finished = 0;
+        while (code === undefined) {
+            await settle();
+            for (const job of ffmpeg.state.jobs.slice(finished)) {
+                finished++;
+                finish(job);
+            }
+        }
+        await done;
+        return { code, lines, ats: ffmpeg.state.jobs.map((job) => job.at) };
+    };
 
     beforeEach(async () => {
+        // the server's own thumbnails, so only the command's jobs are left
         await server.updateDatabase();
         await drain();
         ffmpeg.state.jobs.length = 0;
     });
 
-    test("with an id, replaces that thumbnail and responds when saved", async () => {
+    test("remakes every title's thumbnail, one at a time", async () => {
         fs.writeFileSync(thumbnail("done"), "old");
-        const res = regenerate({ id: server.byTitle("done").id, at: "25%" });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(1));
-        expect(lastJob().at).toBe("25%");
-        succeed(lastJob());
-        expect((await res).status).toBe(200);
-        expect(fs.readFileSync(thumbnail("done"), "utf8")).toBe("");
-    });
-
-    test("without at, uses THUMBNAIL_AT", async () => {
-        const res = regenerate({ id: server.byTitle("b").id });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(1));
-        expect(lastJob().at).toBe("50%");
-        succeed(lastJob());
-        expect((await res).status).toBe(200);
-    });
-
-    test("past the end of the video, keeps the old thumbnail and says why", async () => {
-        fs.writeFileSync(thumbnail("done"), "old");
-        const res = regenerate({ id: server.byTitle("done").id, at: "9999" });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(1));
-        succeedEmpty(lastJob());
-        const { status, body } = await res;
-        expect(status).toBe(500);
-        expect(body.error).toBe("thumbnail failed: no frame at 9999");
-        expect(fs.readFileSync(thumbnail("done"), "utf8")).toBe("old");
-    });
-
-    test("without an id, queues every title and responds at once", async () => {
-        const res = await regenerate({ at: "10%" });
-        expect(res.status).toBe(202);
-        expect(res.body).toEqual({ count: 4, at: "10%" });
-        await drain();
+        const { code, lines, ats } = await run([]);
+        expect(code).toBe(0);
         expect(jobVideos().sort()).toEqual(
             ["a/2.mp4", "b/1.mp4", "c/1.mp4", "done/1.mp4"].map((x) =>
                 path.join("s", x)
             )
         );
-        expect(ffmpeg.state.jobs.every((job) => job.at === "10%")).toBe(true);
+        expect(ats).toEqual(["50%", "50%", "50%", "50%"]);
         expect(ffmpeg.state.mostRunning).toBe(1);
+        expect(fs.readFileSync(thumbnail("done"), "utf8")).toBe("");
+        expect(lines[0]).toBe("making 4 thumbnails at 50%");
+        expect(lines).toContain("[4/4] s/done: saved");
+        expect(lines[lines.length - 1]).toBe("done: 4 saved, 0 failed");
     });
 
-    test("a title still waiting is made once, at the newest point", async () => {
-        await regenerate({ at: "10%" });
-        // the first title has started; the rest wait
-        const res = await regenerate({ at: "90%" });
-        expect(res.status).toBe(202);
-        await drain();
-        const ats = ffmpeg.state.jobs.map((job) => job.at);
-        // the first again (it had started at 10%), the others once each
-        expect(ats).toEqual(["10%", "90%", "90%", "90%", "90%"]);
+    test.each([
+        [["--at", "25%"], "25%"],
+        [["--at=1:30"], "1:30"],
+    ])("%j takes them there", async (args, at) => {
+        const { code, ats } = await run(args);
+        expect(code).toBe(0);
+        expect(ats).toEqual([at, at, at, at]);
     });
 
-    test("tries a title whose last attempt failed straight away", async () => {
-        const res = regenerate({ id: server.byTitle("b").id, at: "1%" });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(1));
-        fail(lastJob(), "broken video");
-        expect((await res).status).toBe(500);
-        const again = regenerate({ id: server.byTitle("b").id, at: "2%" });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(2));
-        succeed(lastJob());
-        expect((await again).status).toBe(200);
-    });
-
-    test("a failed remake doesn't hold the video back from automatic ones", async () => {
-        const b = server.byTitle("b");
-        const res = regenerate({ id: b.id, at: "9999" });
-        await vi.waitFor(() => expect(ffmpeg.state.jobs).toHaveLength(1));
-        succeedEmpty(lastJob());
-        expect((await res).status).toBe(500);
-        expect(server.log.error).toHaveBeenCalledWith(
-            "thumbnail for s/b/1.mp4 at 9999 failed",
-            "no frame at 9999"
+    test("can be limited to sources and titles", async () => {
+        fs.mkdirSync(path.join(server.directory, "t/x"), { recursive: true });
+        fs.writeFileSync(path.join(server.directory, "t/x/1.mp4"), "");
+        fs.mkdirSync(path.join(server.directory, "t/y"));
+        fs.writeFileSync(path.join(server.directory, "t/y/1.mp4"), "");
+        const { lines } = await run(["s/b", "t/"]);
+        expect(jobVideos().sort()).toEqual(
+            ["s/b/1.mp4", "t/x/1.mp4", "t/y/1.mp4"].map((x) =>
+                path.join(...x.split("/"))
+            )
         );
+        expect(lines[0]).toBe("making 3 thumbnails at 50%");
+    });
+
+    test("keeps the old one when there is no frame there, and exits 1", async () => {
+        fs.writeFileSync(thumbnail("done"), "old");
+        const { code, lines } = await run(
+            ["--at", "9999", "s/done", "s/b"],
+            (job) =>
+                job.video.includes("done") ? succeedEmpty(job) : succeed(job)
+        );
+        expect(code).toBe(1);
+        expect(fs.readFileSync(thumbnail("done"), "utf8")).toBe("old");
+        expect(lines).toContain(
+            "[2/2] s/done: failed, kept the old one: no frame at 9999"
+        );
+        expect(lines[lines.length - 1]).toBe("done: 1 saved, 1 failed");
+    });
+
+    test("doesn't leave the server's queue waiting after a failure", async () => {
+        await run([], (job) => fail(job, "broken video"));
         fs.rmSync(thumbnail("b"));
         await server.updateDatabase();
-        expect(ffmpeg.state.jobs).toHaveLength(2);
+        // the server tries b at once: the command's failures are its own
+        expect(jobVideos()).toContain(path.join("s", "b", "1.mp4"));
     });
 
-    test.each(["", "middle", "101%", "-5", "1:2", 50])(
-        "rejects at %j",
-        async (at) => {
-            const res = await regenerate({ at });
-            expect(res.status).toBe(400);
-            expect(ffmpeg.state.jobs).toHaveLength(0);
-        }
-    );
-
-    test.each(["25%", "100%", "12.5%", "90", "0.5", "1:30", "01:02:03.5"])(
-        "accepts at %j",
-        async (at) => {
-            const res = await regenerate({ at });
-            expect(res.status).toBe(202);
-        }
-    );
-
-    test("404s for an unknown id", async () => {
-        expect((await regenerate({ id: "nope" })).status).toBe(404);
+    test.each([
+        [["--at", "middle"], 'can\'t take thumbnails at "middle"'],
+        [["--at", "101%"], 'can\'t take thumbnails at "101%"'],
+        [["--at"], 'can\'t take thumbnails at ""'],
+        [["--all"], "unknown option --all"],
+        [["nope"], "no titles with videos match nope"],
+        [["s/empty"], "no titles with videos match s/empty"],
+    ])("%j exits 2 without making any", async (args, message) => {
+        const { code, lines } = await run(args);
+        expect(code).toBe(2);
+        expect(lines[0]).toContain(message);
+        expect(ffmpeg.state.jobs).toHaveLength(0);
     });
 
-    test("503s without ffmpeg", async () => {
+    test("--help prints how to use it", async () => {
+        const { code, lines } = await run(["--help"]);
+        expect(code).toBe(0);
+        expect(lines[0]).toMatch(/^usage: npm run thumbnails/);
+    });
+
+    test("needs ffmpeg", async () => {
         server = await loadServer({ files: { "s/a/1.mp4": "" } });
-        await server.updateDatabase();
-        const res = await regenerate({ id: server.byTitle("a").id });
-        expect(res.status).toBe(503);
+        const { code, lines } = await run([]);
+        expect(code).toBe(2);
+        expect(lines[0]).toContain("FFMPEG_PATH and FFPROBE_PATH must be set");
+    });
+
+    test("says when DIRECTORY can't be read", async () => {
+        fs.rmSync(server.directory, { recursive: true });
+        const { code, lines } = await run([]);
+        expect(code).toBe(2);
+        expect(lines[0]).toMatch(/^can't read .*videos: ENOENT/);
     });
 });

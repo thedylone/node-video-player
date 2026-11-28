@@ -68,4 +68,16 @@ if [ "$status" != 403 ]; then
 fi
 echo "ok: other host names are 403"
 test -f "$tmp/db.json" || { echo "FAIL: database not saved"; exit 1; }
+# P6-02: npm run thumbnails is built and runs. without ffmpeg it exits 2
+# with a message, having made nothing
+set +e
+output="$(DIRECTORY="$tmp/videos" FFMPEG_PATH="" FFPROBE_PATH="" \
+    node dist-server/thumbnails-main.js 2>&1)"
+code=$?
+set -e
+if [ "$code" != 2 ] || [[ "$output" != *"FFMPEG_PATH and FFPROBE_PATH"* ]]; then
+    echo "FAIL: npm run thumbnails without ffmpeg exited $code: $output"
+    exit 1
+fi
+echo "ok: npm run thumbnails runs"
 echo "smoke test passed"

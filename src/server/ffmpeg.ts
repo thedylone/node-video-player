@@ -43,8 +43,11 @@ if (!isTimemark(DEFAULT_AT)) {
     );
 }
 
-/** saves the title's thumbnail from its video vid, at at. */
-const generateThumbnail = (
+/**
+ * saves the title's thumbnail from its video vid, at at, replacing the one
+ * it has. rejects, keeping the old one, if ffmpeg fails or finds no frame.
+ */
+export const generateThumbnail = (
     source: string,
     title: string,
     vid: string,
@@ -93,8 +96,6 @@ type Job = {
     title: string;
     vid: string;
     at: string;
-    /** callers waiting for this job, from regenerateThumbnail. */
-    waiting: { resolve: () => void; reject: (error: Error) => void }[];
 };
 
 const queue: Job[] = [];
@@ -108,42 +109,23 @@ const sameTitle = (job: Job | undefined, source: string, title: string) =>
 
 const runQueue = async () => {
     while ((current = queue.shift())) {
-        const { source, title, vid, at, waiting } = current;
+        const { source, title, vid, at } = current;
         const videoKey = [source, title, vid].join("/");
         try {
             await generateThumbnail(source, title, vid, at);
             failures.delete(videoKey);
             log.info(`thumbnail saved for ${source}/${title}`);
-            waiting.forEach((x) => x.resolve());
         } catch (error) {
-            const message = error instanceof Error ? error.message : error;
-            if (waiting.length) {
-                // asked for, e.g. at a point past the end: the caller hears
-                // why, and the video isn't held back from automatic attempts
-                log.error(`thumbnail for ${videoKey} at ${at} failed`, message);
-            } else {
-                const count = (failures.get(videoKey)?.count ?? 0) + 1;
-                const wait = Math.min(
-                    RETRY_FIRST * 2 ** (count - 1),
-                    RETRY_MAX
-                );
-                failures.set(videoKey, { count, retryAt: Date.now() + wait });
-                const minutes = Math.round(wait / 60000);
-                log.error(
-                    `thumbnail for ${videoKey} failed, retrying in ${minutes} min`,
-                    message
-                );
-            }
-            const reason =
-                error instanceof Error ? error : new Error(String(error));
-            waiting.forEach((x) => x.reject(reason));
+            const count = (failures.get(videoKey)?.count ?? 0) + 1;
+            const wait = Math.min(RETRY_FIRST * 2 ** (count - 1), RETRY_MAX);
+            failures.set(videoKey, { count, retryAt: Date.now() + wait });
+            const minutes = Math.round(wait / 60000);
+            log.error(
+                `thumbnail for ${videoKey} failed, retrying in ${minutes} min`,
+                error instanceof Error ? error.message : error
+            );
         }
     }
-};
-
-const push = (job: Job) => {
-    queue.push(job);
-    if (!current) void runQueue();
 };
 
 /**
@@ -158,42 +140,14 @@ export const queueThumbnail = (source: string, title: string, vid: string) => {
     if (queue.some((job) => sameTitle(job, source, title))) return;
     const failure = failures.get([source, title, vid].join("/"));
     if (failure && Date.now() < failure.retryAt) return;
-    push({ source, title, vid, at: DEFAULT_AT, waiting: [] });
+    queue.push({ source, title, vid, at: DEFAULT_AT });
+    if (!current) void runQueue();
 };
-
-/**
- * makes the title's thumbnail again from its video vid at at, replacing the
- * one it has. a title already waiting in the queue is made at the new at
- * instead of twice. ignores the wait after a failure, since this was asked
- * for. resolves when the thumbnail is saved, and rejects if it fails.
- */
-export const regenerateThumbnail = (
-    source: string,
-    title: string,
-    vid: string,
-    at: string = DEFAULT_AT
-) =>
-    new Promise<void>((resolve, reject) => {
-        if (!ffmpegExists) {
-            reject(new Error("ffmpeg is not configured"));
-            return;
-        }
-        const waiter = { resolve, reject };
-        const queued = queue.find((job) => sameTitle(job, source, title));
-        if (queued) {
-            Object.assign(queued, { vid, at });
-            queued.waiting.push(waiter);
-            return;
-        }
-        push({ source, title, vid, at, waiting: [waiter] });
-    });
 
 /**
  * drops queued thumbnails that haven't started. used when the vite dev
  * plugin replaces this module, so two copies don't make the same thumbnails.
  */
 export const clearThumbnailQueue = () => {
-    for (const job of queue.splice(0)) {
-        job.waiting.forEach((x) => x.reject(new Error("queue cleared")));
-    }
+    queue.length = 0;
 };

@@ -1,12 +1,11 @@
 import * as fs from "fs";
-import * as fsp from "fs/promises";
 import { nanoid } from "nanoid";
 import * as path from "path";
 import { Video } from "../shared/schema";
 import { DB_FILE, DIRECTORY } from "./config";
 import { database, saveDatabase } from "./db";
 import { queueThumbnail, THUMBNAIL, THUMBNAIL_TMP } from "./ffmpeg";
-import { isVideo } from "./formats";
+import { Folder, listFolders } from "./folders";
 import { log } from "./log";
 
 /** how long a pruned title can still be matched to a renamed folder. */
@@ -19,43 +18,12 @@ const PRUNE_GRACE = 10 * 60 * 1000;
  */
 const pruned = new Map<string, { video: Video; at: number }>();
 
-type Folder = {
-    source: string;
-    title: string;
-    vids: string[];
-    /** when the folder was created, in ms since 1970. */
-    created: number;
-};
-
-/**
- * lists every title folder in DIRECTORY with its videos, and queues
- * thumbnails for those without one.
- */
+/** lists every title folder, and queues thumbnails for those without one. */
 const scanDirectory = async (): Promise<Folder[]> => {
-    const folders: Folder[] = [];
-    const sources = (await fsp.readdir(DIRECTORY, { withFileTypes: true }))
-        .filter((dirent) => dirent.isDirectory())
-        .map((dirent) => dirent.name);
-    for (const source of sources) {
-        const sourcePath = [DIRECTORY, source].join("/");
-        const titles = (await fsp.readdir(sourcePath, { withFileTypes: true }))
-            .filter((dirent) => dirent.isDirectory())
-            .map((dirent) => dirent.name);
-        for (const title of titles) {
-            const titlePath = [sourcePath, title].join("/");
-            const files = await fsp.readdir(titlePath);
-            const stats = await fsp.stat(titlePath);
-            // birthtime is 0 where the file system doesn't record it
-            const created = stats.birthtimeMs || stats.mtimeMs;
-            const vids = files
-                .filter(isVideo)
-                .sort((a, b) =>
-                    a.localeCompare(b, undefined, { numeric: true })
-                );
-            folders.push({ source, title, vids, created });
-            if (vids.length && !files.includes(THUMBNAIL))
-                queueThumbnail(source, title, vids[0]);
-        }
+    const folders = await listFolders();
+    for (const { source, title, vids, hasThumbnail } of folders) {
+        if (vids.length && !hasThumbnail)
+            queueThumbnail(source, title, vids[0]);
     }
     return folders;
 };

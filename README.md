@@ -89,11 +89,9 @@ hololive/
   saved there as `tn.png`. Thumbnails are made one at a time. If one fails,
   that video is tried again after 5 minutes, then 10, 20 and so on, up to once
   a day (the wait resets when the server restarts).
-- To make thumbnails again from another point, use **Remake** under
-  Thumbnail on a title's watch page, or `POST /api/thumbnails/regenerate`
-  (below) for one title or all of them. Deleting `tn.png` also makes a new
-  one, at `THUMBNAIL_AT`. A remake that fails (e.g. a point past the end of
-  the video) keeps the old thumbnail.
+- To make thumbnails again, e.g. from another point, see
+  [Thumbnails](#thumbnails). Deleting `tn.png` also makes a new one, at
+  `THUMBNAIL_AT`.
 - A title's date added is when its folder was created (the folder's
   modification time where the file system doesn't record creation).
 - Renaming or moving a title folder keeps its id, count, tags and date added,
@@ -110,6 +108,7 @@ hololive/
 | `npm run build`                              | Type-checks and builds the client into `dist/`.                       |
 | `npm run build:server`                       | Bundles the server into `dist-server/`.                               |
 | `npm start`                                  | Runs the built server, serving `dist/` and the API on `PORT`.         |
+| `npm run thumbnails`                         | Makes thumbnails again (after `build:server`). See [Thumbnails](#thumbnails). |
 | `npm test`                                   | Runs the tests once (`npm run test:watch` reruns them on changes).    |
 | `npm run test:smoke`                         | Starts the built server and checks it serves pages and the API.       |
 | `npm run typecheck`                          | Type-checks the client, server, tests and config files.               |
@@ -124,6 +123,32 @@ npm run build && npm run build:server && npm start
 
 Run these from the repository root: the server looks for `dist/` and `.env`
 in the current folder.
+
+### Thumbnails
+
+New titles get a thumbnail automatically. To make them again, for example
+to try another point in the videos, run this on the machine with the videos
+(after `npm run build:server`), whether the server is running or not:
+
+```sh
+npm run thumbnails                        # every title, at THUMBNAIL_AT
+npm run thumbnails -- --at 25%            # every title, a quarter of the way in
+npm run thumbnails -- --at 1:30 suisei    # only the titles in suisei/
+npm run thumbnails -- --at 90 "suisei/mario kart"   # only this title
+```
+
+- `--at` takes a percentage (`25%`), seconds (`90`) or a timestamp (`1:30`).
+  Without it, `THUMBNAIL_AT` is used. Once you've found a point you like, set
+  `THUMBNAIL_AT` in `.env` so new titles use it too.
+- Thumbnails are made one at a time from each title's first video and replace
+  the old ones. If one can't be made (e.g. the point is past the end of the
+  video), the old one is kept and the command exits with `1`.
+- A running server serves the new thumbnails at once; reload the page to see
+  them.
+- With Docker: `docker compose exec video-player npm run thumbnails -- --at 25%`.
+
+There is deliberately no button or API for this: anyone who can open the site
+could use it.
 
 ### Access
 
@@ -220,7 +245,6 @@ requests return `401`, and changes sent from another site `403`. Errors are sent
 | `GET`    | `/api/sources`          | List source names. With `search=<term>`, only sources that have matching titles.                              |
 | `GET`    | `/api/stream/<id>`      | Stream a video. `index=<n>` picks the file (default 0). Supports single `Range` requests (`206`, `416`).      |
 | `GET`    | `/api/thumbnail/<id>`   | The title's `tn.png`.                                                                                         |
-| `POST`   | `/api/thumbnails/regenerate` | `{ "id"?, "at"? }`: make thumbnails again, replacing the old ones. `at` is a percentage (`"25%"`), seconds (`"90"`) or a timestamp (`"1:30"`), default `THUMBNAIL_AT`. With `id`, responds `200` once saved or `500` with why; without, queues every title and responds `202` with `{ "count", "at" }`. `503` without ffmpeg. |
 | `POST`   | `/api/count`            | `{ "id", "num" }`: add the integer `num` (may be negative) to the counter. Returns the new counter.           |
 | `GET`    | `/api/tags`             | List every tag in use, the most used first.                                                                   |
 | `POST`   | `/api/tags`             | `{ "id", "tags" }`: replace the tags. Tags are trimmed; empty and duplicate ones are dropped.                 |

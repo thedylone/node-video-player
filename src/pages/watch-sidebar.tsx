@@ -9,7 +9,6 @@ import { Video } from "../shared/schema";
 import { deleteVideo, type videoLoader } from "../api";
 import Sidebar from "../components/sidebar";
 import Tag, { TagAdder } from "../components/tag";
-import ThumbnailEditor from "../components/thumbnail";
 
 const VideoDetails: FC<{ video: Video }> = ({ video }) => {
     const navigate = useNavigate();
@@ -44,7 +43,6 @@ const VideoDetails: FC<{ video: Video }> = ({ video }) => {
                 </div>
                 <TagAdder id={video.id} tags={video.tags} />
             </section>
-            {video.vids.length > 0 && <ThumbnailEditor video={video} />}
             <section className="danger-zone">
                 <button
                     type="button"
