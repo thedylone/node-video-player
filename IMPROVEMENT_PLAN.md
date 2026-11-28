@@ -248,10 +248,13 @@ Phase 5 was checked with `npm run lint`, `format:check`, `typecheck`, `test` (24
 ## Phase 6 — After review
 
 - [x] **P6-01** CI fails on Node 24: `watch.test.ts` "without DIRECTORY, scans every minute and watches once it exists" never sees `can't watch ...`.
-  *Status:* fixed. On CI's Node 24, `fs.watch(missing, { recursive: true })` returned a watcher instead of throwing (every Node 22 and 24 tried locally throws, so it couldn't be reproduced as is). `startScanning` now checks the folder with `statSync` before watching. Reproduced by faking an `fs.watch` that doesn't throw: the test failed without the fix and passes with it.
-- [ ] **P6-02** Choose where thumbnails are taken from, and make them again.
-- [ ] **P6-03** Play the next part when one ends.
-- [ ] **P6-04** Hover previews on touch screens.
+  *Status:* done in `3813f6c`. On CI's Node 24, `fs.watch(missing, { recursive: true })` returned a watcher instead of throwing (every Node 22 and 24 tried locally throws, so it couldn't be reproduced as is). `startScanning` now checks the folder with `statSync` before watching. Reproduced by faking an `fs.watch` that doesn't throw: the test failed without the fix and passes with it.
+- [x] **P6-02** Choose where thumbnails are taken from, and make them again.
+  *Status:* done in `b44498b`. `THUMBNAIL_AT` (default `50%`) takes a percentage, seconds or a timestamp; an invalid value is logged and no thumbnails are made. `POST /api/thumbnails/regenerate { id?, at? }` replaces thumbnails through the same queue: with an id it answers once saved (or `500` with why), without one it queues every title and answers `202`. A title still waiting is made once, at the newest point. Requested remakes skip the failure wait and don't add one. ffmpeg writes `tn.new.png`, renamed over `tn.png`, because past the end of a video ffmpeg ends without a frame: that is now an error and the old thumbnail stays. The watch page has a Thumbnail section (preview, where, Remake). Checked with real ffmpeg on the built server: `10%`, `0:15` and `90%` of a 20 s test video gave the frames at 2, 15 and 18 s, and `9999` kept the old one.
+- [x] **P6-03** Play the next part when one ends.
+  *Status:* done in `6805790`. `onEnded` navigates to `?index=<next>` with `state.autoplay`, which sets `autoPlay`; a part picked by hand doesn't start by itself. Checked in Chromium: a 3 s first part ended and the second played.
+- [x] **P6-04** Hover previews on touch screens.
+  *Status:* done in `e1e5045`. Where `(hover: none)` matches, an `IntersectionObserver` on each card's video previews the card in the middle fifth of the screen, one at a time and without controls, so a tap still opens the title. Checked in Chromium emulating an iPhone 13: scrolling moved the preview from one card to the next, and a tap opened the title.
 
 ---
 
