@@ -3,6 +3,8 @@ import {
     Link,
     Outlet,
     useLoaderData,
+    useLocation,
+    useNavigate,
     useRevalidator,
     useSearchParams,
     Await,
@@ -54,6 +56,10 @@ const VideoContent: FC<{ video: Video; index: string }> = ({
     useEffect(() => {
         document.title = video.title;
     }, [video.title]);
+    const navigate = useNavigate();
+    // set when the previous part ended, so this one carries on playing
+    const autoplay = useLocation().state?.autoplay === true;
+    const next = Number(index) + 1;
     return (
         <main className="main watch-main">
             {video.vids.length === 0 ? (
@@ -72,6 +78,15 @@ const VideoContent: FC<{ video: Video; index: string }> = ({
                         )}
                         controls
                         preload="metadata"
+                        autoPlay={autoplay}
+                        onEnded={() => {
+                            if (next >= video.vids.length) return;
+                            // a new history entry, like picking the part, so
+                            // back returns to the one that ended
+                            navigate(`?index=${next}`, {
+                                state: { autoplay: true },
+                            });
+                        }}
                     ></video>
                 </div>
             )}

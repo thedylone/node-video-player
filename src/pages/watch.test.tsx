@@ -87,6 +87,44 @@ describe("videos", () => {
     });
 });
 
+// P6-03
+describe("next part", () => {
+    const player = () => document.querySelector("video")!;
+
+    test("plays when one ends, and back returns to the one that ended", async () => {
+        const { router } = renderWatch();
+        await screen.findByText("Not watched yet");
+        expect(player().autoplay).toBe(false);
+        fireEvent.ended(player());
+        await waitFor(() =>
+            expect(router.state.location.search).toBe("?index=1")
+        );
+        expect(player().getAttribute("src")).toBe("/api/stream/v1?index=1");
+        expect(player().autoplay).toBe(true);
+        expect(radio("b.mp4").checked).toBe(true);
+        router.navigate(-1);
+        await waitFor(() => expect(radio("a.mp4").checked).toBe(true));
+    });
+
+    test("stops after the last part", async () => {
+        const { router } = renderWatch("/watch/v1?index=1");
+        await screen.findByText("Not watched yet");
+        fireEvent.ended(player());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(router.state.location.search).toBe("?index=1");
+    });
+
+    test("a part picked by hand doesn't start by itself", async () => {
+        renderWatch();
+        await screen.findByText("Not watched yet");
+        fireEvent.click(radio("b.mp4"));
+        await waitFor(() =>
+            expect(player().getAttribute("src")).toBe("/api/stream/v1?index=1")
+        );
+        expect(player().autoplay).toBe(false);
+    });
+});
+
 // P1-12
 describe("count", () => {
     test("reloads only after the change is saved", async () => {
