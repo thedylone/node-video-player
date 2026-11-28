@@ -36,6 +36,7 @@ Environment variables set in the shell take precedence over `.env`.
 | `DB_FILE`       | `db.json`   | JSON database file. Created on the first save if missing.     |
 | `FFMPEG_PATH`   |             | Path to the ffmpeg executable. Needed for thumbnails.         |
 | `FFPROBE_PATH`  |             | Path to the ffprobe executable. Needed for thumbnails.        |
+| `THUMBNAIL_AT`  | `50%`       | Where thumbnails are taken from: `25%`, `90` (s) or `1:30`.   |
 | `PORT`          | `3000`      | Port for `npm start`. `npm run dev` uses Vite's port instead. |
 | `HOST`          | `127.0.0.1` | Address `npm start` listens on. `0.0.0.0` for every network.  |
 | `PASSWORD`      |             | If set, the browser asks for it before showing anything.      |
@@ -84,10 +85,15 @@ hololive/
   `fs.inotify.max_user_watches` limit is reached), it is scanned every minute
   instead and watching is tried again each time.
 - If ffmpeg is configured and a title folder has no `tn.png`, a thumbnail is
-  made from the middle of its first video and saved there as `tn.png`. Delete
-  `tn.png` to make a new one. Thumbnails are made one at a time. If one fails,
+  made from its first video at `THUMBNAIL_AT` (the middle by default) and
+  saved there as `tn.png`. Thumbnails are made one at a time. If one fails,
   that video is tried again after 5 minutes, then 10, 20 and so on, up to once
   a day (the wait resets when the server restarts).
+- To make thumbnails again from another point, use **Remake** under
+  Thumbnail on a title's watch page, or `POST /api/thumbnails/regenerate`
+  (below) for one title or all of them. Deleting `tn.png` also makes a new
+  one, at `THUMBNAIL_AT`. A remake that fails (e.g. a point past the end of
+  the video) keeps the old thumbnail.
 - A title's date added is when its folder was created (the folder's
   modification time where the file system doesn't record creation).
 - Renaming or moving a title folder keeps its id, count, tags and date added,
@@ -214,6 +220,7 @@ requests return `401`, and changes sent from another site `403`. Errors are sent
 | `GET`    | `/api/sources`          | List source names. With `search=<term>`, only sources that have matching titles.                              |
 | `GET`    | `/api/stream/<id>`      | Stream a video. `index=<n>` picks the file (default 0). Supports single `Range` requests (`206`, `416`).      |
 | `GET`    | `/api/thumbnail/<id>`   | The title's `tn.png`.                                                                                         |
+| `POST`   | `/api/thumbnails/regenerate` | `{ "id"?, "at"? }`: make thumbnails again, replacing the old ones. `at` is a percentage (`"25%"`), seconds (`"90"`) or a timestamp (`"1:30"`), default `THUMBNAIL_AT`. With `id`, responds `200` once saved or `500` with why; without, queues every title and responds `202` with `{ "count", "at" }`. `503` without ffmpeg. |
 | `POST`   | `/api/count`            | `{ "id", "num" }`: add the integer `num` (may be negative) to the counter. Returns the new counter.           |
 | `GET`    | `/api/tags`             | List every tag in use, the most used first.                                                                   |
 | `POST`   | `/api/tags`             | `{ "id", "tags" }`: replace the tags. Tags are trimmed; empty and duplicate ones are dropped.                 |

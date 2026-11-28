@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { addCount, deleteVideo, fetchTags } from "../api";
+import { addCount, deleteVideo, fetchTags, regenerateThumbnail } from "../api";
 import { Video } from "../shared/schema";
 import Watch from "./watch";
 import WatchSidebar from "./watch-sidebar";
@@ -206,4 +206,80 @@ test("a title without videos says so", async () => {
     video.vids = [];
     renderWatch();
     await screen.findByText("This title has no videos");
+});
+
+// P6-02
+describe("thumbnail", () => {
+    const where = () =>
+        screen.getByLabelText(
+            "Where in the first video to take it from"
+        ) as HTMLInputElement;
+    const preview = () =>
+        screen.getByAltText("Thumbnail of Heat") as HTMLImageElement;
+
+    test("remakes it at the given point and shows the new one", async () => {
+        const saving = deferred<void>();
+        vi.mocked(regenerateThumbnail).mockReturnValue(saving.promise);
+        renderWatch();
+        await screen.findByText("Not watched yet");
+        expect(preview().getAttribute("src")).toBe("/api/thumbnail/v1");
+        fireEvent.change(where(), { target: { value: " 25% " } });
+        fireEvent.click(screen.getByRole("button", { name: "Remake" }));
+        expect(regenerateThumbnail).toHaveBeenCalledWith({
+            id: "v1",
+            at: "25%",
+        });
+        expect(screen.getByRole("status").textContent).toBe(
+            "Making the thumbnail…"
+        );
+        expect(screen.getByRole("button", { name: "Remake" })).toHaveProperty(
+            "disabled",
+            true
+        );
+        saving.resolve();
+        await waitFor(() =>
+            expect(screen.getByRole("status").textContent).toBe("Saved.")
+        );
+        expect(preview().getAttribute("src")).toBe("/api/thumbnail/v1?v=1");
+    });
+
+    test("Enter remakes it, and an empty box uses the server's default", async () => {
+        vi.mocked(regenerateThumbnail).mockResolvedValue();
+        renderWatch();
+        await screen.findByText("Not watched yet");
+        fireEvent.keyDown(where(), { key: "Enter" });
+        expect(regenerateThumbnail).toHaveBeenCalledWith({
+            id: "v1",
+            at: undefined,
+        });
+        await screen.findByText("Saved.");
+    });
+
+    test("says why it failed and keeps the old one", async () => {
+        vi.mocked(regenerateThumbnail).mockRejectedValue(
+            new Error("thumbnail failed: no frame at 9999")
+        );
+        renderWatch();
+        await screen.findByText("Not watched yet");
+        fireEvent.change(where(), { target: { value: "9999" } });
+        fireEvent.click(screen.getByRole("button", { name: "Remake" }));
+        await screen.findByText(
+            "Couldn't make it: thumbnail failed: no frame at 9999"
+        );
+        expect(preview().getAttribute("src")).toBe("/api/thumbnail/v1");
+    });
+
+    test("says so when there is none yet", async () => {
+        renderWatch();
+        await screen.findByText("Not watched yet");
+        fireEvent.error(preview());
+        expect(screen.getByText("No thumbnail yet.")).toBeTruthy();
+    });
+
+    test("isn't offered for a title without videos", async () => {
+        video.vids = [];
+        renderWatch();
+        await screen.findByText("This title has no videos");
+        expect(screen.queryByText("Thumbnail")).toBeNull();
+    });
 });

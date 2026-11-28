@@ -5,7 +5,7 @@ import * as path from "path";
 import { Video } from "../shared/schema";
 import { DB_FILE, DIRECTORY } from "./config";
 import { database, saveDatabase } from "./db";
-import { queueThumbnail } from "./ffmpeg";
+import { queueThumbnail, THUMBNAIL, THUMBNAIL_TMP } from "./ffmpeg";
 import { isVideo } from "./formats";
 import { log } from "./log";
 
@@ -53,7 +53,7 @@ const scanDirectory = async (): Promise<Folder[]> => {
                     a.localeCompare(b, undefined, { numeric: true })
                 );
             folders.push({ source, title, vids, created });
-            if (vids.length && !files.includes("tn.png"))
+            if (vids.length && !files.includes(THUMBNAIL))
                 queueThumbnail(source, title, vids[0]);
         }
     }
@@ -193,7 +193,8 @@ export const WATCH_DELAY = 2000;
  * without this, saving after a scan would start the next scan.
  */
 const ignored = (file: string) => {
-    if (path.basename(file) === "tn.png") return true;
+    const name = path.basename(file);
+    if (name === THUMBNAIL || name === THUMBNAIL_TMP) return true;
     const changed = path.resolve(DIRECTORY, file);
     const db = path.resolve(DB_FILE);
     return changed === db || changed === db + ".tmp";

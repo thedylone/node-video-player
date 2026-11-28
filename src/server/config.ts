@@ -4,6 +4,8 @@ dotenv.config({ path: process.cwd() + "/.env" });
 
 export const FFMPEG_PATH = process.env.FFMPEG_PATH;
 export const FFPROBE_PATH = process.env.FFPROBE_PATH;
+/** where in a video thumbnails are taken from, e.g. 50%, 90 or 1:30. */
+export const THUMBNAIL_AT = process.env.THUMBNAIL_AT || undefined;
 export const DB_FILE = process.env.DB_FILE ?? "db.json";
 export const DIRECTORY = process.env.DIRECTORY ?? "videos";
 export const PORT = Number(process.env.PORT) || 3000;

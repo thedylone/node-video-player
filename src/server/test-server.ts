@@ -44,6 +44,8 @@ type Options = {
     ffmpeg?: boolean;
     /** sets PASSWORD. */
     password?: string;
+    /** sets THUMBNAIL_AT. */
+    thumbnailAt?: string;
     /** DB_FILE, relative to the temporary folder. default: db.json */
     dbFile?: string;
 };
@@ -59,6 +61,7 @@ export const loadServer = async ({
     db,
     ffmpeg,
     password,
+    thumbnailAt,
     dbFile: dbPath = "db.json",
 }: Options = {}) => {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "video-player-"));
@@ -77,6 +80,7 @@ export const loadServer = async ({
     vi.stubEnv("FFMPEG_PATH", ffmpeg ? "ffmpeg" : "");
     vi.stubEnv("FFPROBE_PATH", ffmpeg ? "ffprobe" : "");
     vi.stubEnv("PASSWORD", password ?? "");
+    vi.stubEnv("THUMBNAIL_AT", thumbnailAt ?? "");
 
     vi.resetModules();
     const { log } = await import("./log");

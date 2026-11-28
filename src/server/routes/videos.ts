@@ -9,7 +9,15 @@ import {
     SortOrder,
     sortVideos,
 } from "../db";
+import {
+    DEFAULT_AT,
+    ffmpegExists,
+    isTimemark,
+    regenerateThumbnail,
+    THUMBNAIL,
+} from "../ffmpeg";
 import { HttpError, requireVideo } from "../http";
+import { log } from "../log";
 
 export const router = Router();
 
@@ -79,7 +87,7 @@ router.get("/thumbnail/:id", (req, res, next) => {
         DIRECTORY,
         video.source,
         video.title,
-        "tn.png"
+        THUMBNAIL
     );
     // the path comes from the scan, not the request, so dotted folders
     // (e.g. a DIRECTORY inside a hidden folder) are fine
@@ -92,4 +100,52 @@ router.get("/thumbnail/:id", (req, res, next) => {
         }
         next(error);
     });
+});
+
+/**
+ * POST makes thumbnails again at at, replacing the ones there are.
+ * at is a percentage ("25%"), seconds ("90") or a timestamp ("1:30");
+ * default THUMBNAIL_AT. with an id, makes that title's thumbnail and
+ * responds when it is saved, or with 500 and why if it failed. without one,
+ * queues every title's and responds 202 with how many at once.
+ * access by POST /api/thumbnails/regenerate with body of {id?: <id>, at?: <at>}
+ */
+router.post("/thumbnails/regenerate", async (req, res) => {
+    const at = req.body.at ?? DEFAULT_AT;
+    if (typeof at !== "string" || !isTimemark(at)) {
+        throw new HttpError(
+            400,
+            "at must be a percentage (25%), seconds (90) or a timestamp (1:30)"
+        );
+    }
+    if (!ffmpegExists) throw new HttpError(503, "ffmpeg is not configured");
+    if (req.body.id !== undefined) {
+        const video = requireVideo(req.body.id);
+        if (!video.vids.length) throw new HttpError(409, "title has no videos");
+        try {
+            await regenerateThumbnail(
+                video.source,
+                video.title,
+                video.vids[0],
+                at
+            );
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : "";
+            throw new HttpError(
+                500,
+                `thumbnail failed: ${reason.split("\n")[0]}`
+            );
+        }
+        res.status(200).send("200 OK");
+        return;
+    }
+    const videos = getVideos("").filter((video) => video.vids.length);
+    for (const video of videos) {
+        // failures are logged by the queue
+        regenerateThumbnail(video.source, video.title, video.vids[0], at).catch(
+            () => {}
+        );
+    }
+    log.info(`regenerating ${videos.length} thumbnails at ${at}`);
+    res.status(202).json({ count: videos.length, at });
 });

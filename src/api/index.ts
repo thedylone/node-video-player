@@ -138,6 +138,32 @@ export const removeTag = async ({
 };
 
 /**
+ * makes the title's thumbnail again at at (e.g. "25%", "90" or "1:30"), or
+ * where the server's THUMBNAIL_AT says without one. resolves when it is
+ * saved; rejects with the server's reason if it can't be.
+ */
+export const regenerateThumbnail = async ({
+    id,
+    at,
+}: {
+    id: string;
+    at?: string;
+}): Promise<void> => {
+    const response = await fetch("/api/thumbnails/regenerate", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+        },
+        body: JSON.stringify({ id: id, at: at }),
+    });
+    if (!response.ok) {
+        // the server explains as { "error": "<message>" }
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error ?? response.statusText);
+    }
+};
+
+/**
  * marks a request returned by a loader as handled, so one that fails before
  * its <Await> renders isn't reported as an unhandled rejection (defer() used
  * to do this). <Await> still sees the rejection and shows its errorElement.
