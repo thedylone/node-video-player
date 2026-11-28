@@ -262,3 +262,105 @@ describe("preview", () => {
         expect(play).not.toHaveBeenCalled();
     });
 });
+
+// P6-04
+describe("preview on touch screens", () => {
+    /** observers by the element they watch. */
+    const watched = new Map<Element, IntersectionObserverCallback>();
+    class FakeObserver {
+        callback: IntersectionObserverCallback;
+        targets: Element[] = [];
+        constructor(callback: IntersectionObserverCallback) {
+            this.callback = callback;
+        }
+        observe(target: Element) {
+            this.targets.push(target);
+            watched.set(target, this.callback);
+        }
+        disconnect() {
+            this.targets.forEach((target) => watched.delete(target));
+        }
+    }
+
+    /** reports whether the card's video is in the middle of the screen. */
+    const inMiddle = (vid: HTMLVideoElement, isIntersecting: boolean) =>
+        act(() =>
+            watched.get(vid)!(
+                [
+                    {
+                        isIntersecting,
+                        target: vid,
+                    } as unknown as IntersectionObserverEntry,
+                ],
+                {} as IntersectionObserver
+            )
+        );
+
+    const setup = async (hover: boolean) => {
+        watched.clear();
+        vi.stubGlobal("IntersectionObserver", FakeObserver);
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn((query: string) => ({
+                matches: query === "(hover: none)" && !hover,
+            }))
+        );
+        const play = vi
+            .spyOn(HTMLMediaElement.prototype, "play")
+            .mockResolvedValue();
+        const load = vi
+            .spyOn(HTMLMediaElement.prototype, "load")
+            .mockImplementation(() => {});
+        renderGallery();
+        const preview = async (title: string) =>
+            (await screen.findByText(title))
+                .closest("a")!
+                .querySelector("video")!;
+        const heat = await preview("Heat");
+        const bluey = await preview("Bluey");
+        vi.useFakeTimers();
+        return { play, load, heat, bluey };
+    };
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    test("the card in the middle of the screen previews, without controls", async () => {
+        const { play, heat } = await setup(false);
+        inMiddle(heat, true);
+        act(() => vi.advanceTimersByTime(1000));
+        expect(play).toHaveBeenCalledTimes(1);
+        expect(play.mock.instances[0]).toBe(heat);
+        expect(heat.controls).toBe(false);
+    });
+
+    test("scrolling it away stops it", async () => {
+        const { load, heat } = await setup(false);
+        inMiddle(heat, true);
+        act(() => vi.advanceTimersByTime(1000));
+        inMiddle(heat, false);
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    test("cards that were never previewed aren't reloaded", async () => {
+        const { load, heat, bluey } = await setup(false);
+        inMiddle(heat, false);
+        inMiddle(bluey, false);
+        expect(load).not.toHaveBeenCalled();
+    });
+
+    test("one plays at a time", async () => {
+        const { play, load, heat, bluey } = await setup(false);
+        inMiddle(heat, true);
+        act(() => vi.advanceTimersByTime(1000));
+        inMiddle(bluey, true);
+        // heat was stopped when bluey took over
+        expect(load.mock.instances).toEqual([heat]);
+        act(() => vi.advanceTimersByTime(1000));
+        expect(play.mock.instances).toEqual([heat, bluey]);
+    });
+
+    test("isn't used where the screen can hover", async () => {
+        await setup(true);
+        expect(watched.size).toBe(0);
+    });
+});

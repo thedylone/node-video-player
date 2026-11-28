@@ -12,9 +12,41 @@ type Timers = {
     stop?: ReturnType<typeof setTimeout>;
 };
 
+/** plays a preview of vid a second from now, for ten seconds. */
+const startPreview = (
+    vid: HTMLVideoElement,
+    timers: Timers,
+    { controls }: { controls: boolean }
+) => {
+    timers.start = setTimeout(() => {
+        vid.controls = controls;
+        // e.g. the browser blocks it, or stopPreview's load() interrupts it
+        vid.play()?.catch(() => {});
+        timers.stop = setTimeout(() => stopPreview(vid, timers), 10000);
+    }, 1000);
+};
+
+/** stops a preview, or keeps a waiting one from starting. */
+const stopPreview = (vid: HTMLVideoElement, timers: Timers) => {
+    clearTimeout(timers.start);
+    clearTimeout(timers.stop);
+    vid.controls = false;
+    // back to the poster
+    vid.load();
+};
+
+/** a screen that can't hover, e.g. a phone or tablet. */
+const touchOnly = () =>
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(hover: none)").matches;
+
+/** the card previewing on a touch screen. one plays at a time. */
+let touchPreview: { stop: () => void } | undefined;
+
 const VideoItem: FC<{ video: Video }> = ({ video }) => {
     // kept across renders, so a re-render can't lose a running timer
     const timers = useRef<Timers>({});
+    const videoRef = useRef<HTMLVideoElement>(null);
     useEffect(() => {
         const current = timers.current;
         // don't start or stop a preview after the item is gone
@@ -23,26 +55,42 @@ const VideoItem: FC<{ video: Video }> = ({ video }) => {
             clearTimeout(current.stop);
         };
     }, []);
-    const startPreview = (
-        e: React.MouseEvent<HTMLVideoElement, MouseEvent>
-    ) => {
-        const vid = e.currentTarget;
-        timers.current.start = setTimeout(() => {
-            vid.controls = true;
-            vid.play();
-            timers.current.stop = setTimeout(() => {
-                vid.controls = false;
-                vid.load();
-            }, 10000);
-        }, 1000);
-    };
-    const stopPreview = (e: React.MouseEvent<HTMLVideoElement, MouseEvent>) => {
-        clearTimeout(timers.current.start);
-        clearTimeout(timers.current.stop);
-        const vid = e.currentTarget;
-        vid.controls = false;
-        vid.load();
-    };
+    // without hover, the card in the middle of the screen previews, so
+    // scrolling through the gallery shows them in turn. tapping still opens
+    // the title (no controls to catch the tap)
+    useEffect(() => {
+        const vid = videoRef.current;
+        if (!vid || !touchOnly() || typeof IntersectionObserver !== "function")
+            return;
+        const current = timers.current;
+        let active = false;
+        const self = {
+            stop: () => {
+                if (active) stopPreview(vid, current);
+                active = false;
+                if (touchPreview === self) touchPreview = undefined;
+            },
+        };
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (!entry.isIntersecting) {
+                    self.stop();
+                    return;
+                }
+                if (touchPreview !== self) touchPreview?.stop();
+                touchPreview = self;
+                active = true;
+                startPreview(vid, current, { controls: false });
+            },
+            // a band across the middle fifth of the screen
+            { rootMargin: "-40% 0px -40% 0px" }
+        );
+        observer.observe(vid);
+        return () => {
+            observer.disconnect();
+            if (touchPreview === self) touchPreview = undefined;
+        };
+    }, []);
     return (
         <article className={styles.card} style={sourceStyle(video.source)}>
             <Link className={styles.link} to={`/watch/${video.id}`}>
@@ -57,8 +105,15 @@ const VideoItem: FC<{ video: Video }> = ({ video }) => {
                         poster={encodeURI("/api/thumbnail/" + video.id)}
                         muted
                         preload="none"
-                        onMouseEnter={startPreview}
-                        onMouseLeave={stopPreview}
+                        ref={videoRef}
+                        onMouseEnter={(e) =>
+                            startPreview(e.currentTarget, timers.current, {
+                                controls: true,
+                            })
+                        }
+                        onMouseLeave={(e) =>
+                            stopPreview(e.currentTarget, timers.current)
+                        }
                     ></video>
                 </div>
                 <h2 className={styles.title}>{video.title}</h2>
