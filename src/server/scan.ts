@@ -220,6 +220,12 @@ export const startScanning = () => {
 
     const watch = () => {
         try {
+            // fs.watch doesn't throw for a missing folder on every Node
+            // version and platform (recursive watching on Linux can start
+            // without it), so check first
+            if (!fs.statSync(DIRECTORY).isDirectory()) {
+                throw new Error(`${DIRECTORY} is not a folder`);
+            }
             watcher = fs.watch(
                 DIRECTORY,
                 { recursive: true },
