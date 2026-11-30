@@ -1,85 +1,79 @@
-import { Await, useLoaderData } from "react-router-dom";
-import { Video } from "../server/schema";
-import { addCount, deleteVideo } from "../server/api";
+import { FC } from "react";
+import {
+    Await,
+    useNavigate,
+    useRouteLoaderData,
+    useSearchParams,
+} from "react-router";
+import { Video } from "../shared/schema";
+import { deleteVideo, type videoLoader } from "../api";
 import Sidebar from "../components/sidebar";
 import Tag, { TagAdder } from "../components/tag";
 
-const videoToContent = (video: Video) => (
-    <>
-        <div>
-            <h2>{video.title}</h2>
-            <h3 className="subtitle">{video.source}</h3>
-        </div>
-        <div>
-            <h2>Videos</h2>
-            <div className="flex-col">
-                {video.vids.map((vid, index) => (
-                    <label key={index}>
-                        <input
-                            type="radio"
-                            name="index"
-                            value={index}
-                            defaultChecked={index === 0}
-                        />
-                        {vid}
-                    </label>
-                ))}
-            </div>
-        </div>
-        <div>
-            <h2>Count: {video.counter}</h2>
-            <button
-                type="submit"
-                name="num"
-                value="-1"
-                onClick={async () => {
-                    await addCount({ id: video.id, num: -1 });
-                }}
-            >
-                -1
-            </button>
-            <button
-                type="submit"
-                name="num"
-                value="1"
-                onClick={async () => {
-                    await addCount({ id: video.id, num: 1 });
-                }}
-            >
-                +1
-            </button>
-            <button
-                type="submit"
-                name="delete"
-                onClick={async () => {
-                    location.href = "/";
-                    await deleteVideo({ id: video.id });
-                }}
-            >
-                delete video
-            </button>
-        </div>
-        <div>
-            <h2>Tags</h2>
-            <div className="flex-row">
-                {video.tags.map((tag, index) => (
-                    <Tag key={index} id={video.id} tag={tag} />
-                ))}
-                <TagAdder id={video.id} />
-            </div>
-        </div>
-    </>
-);
+const VideoDetails: FC<{ video: Video }> = ({ video }) => {
+    const navigate = useNavigate();
+    const current = Number(useSearchParams()[0].get("index") || 0);
+    return (
+        <>
+            {video.vids.length > 1 && (
+                // remount when the index changes (e.g. back button), so the
+                // checked radio follows the URL
+                <fieldset className="choices parts" key={current}>
+                    <legend className="heading">Parts</legend>
+                    {video.vids.map((vid, index) => (
+                        <label key={vid} className="part">
+                            <input
+                                className="visually-hidden"
+                                type="radio"
+                                name="index"
+                                value={index}
+                                defaultChecked={index === current}
+                            />
+                            <span>{vid}</span>
+                        </label>
+                    ))}
+                </fieldset>
+            )}
+            <section>
+                <h2 className="heading">Tags</h2>
+                <div className="tag-list">
+                    {video.tags.map((tag) => (
+                        <Tag key={tag} id={video.id} tag={tag} />
+                    ))}
+                </div>
+                <TagAdder id={video.id} tags={video.tags} />
+            </section>
+            <section className="danger-zone">
+                <button
+                    type="button"
+                    className="danger"
+                    onClick={async () => {
+                        const message = `Delete "${video.title}"? This deletes its folder from disk.`;
+                        if (!confirm(message)) return;
+                        try {
+                            await deleteVideo({ id: video.id });
+                        } catch (error) {
+                            alert("Could not delete the title: " + error);
+                            return;
+                        }
+                        navigate("/");
+                    }}
+                >
+                    Delete title…
+                </button>
+                <p>Deletes its folder and videos from disk.</p>
+            </section>
+        </>
+    );
+};
 
 const WatchSidebar = () => {
-    const data = useLoaderData() as { video: Video };
+    // loaded once by the parent watch route, which renders first
+    const data = useRouteLoaderData<typeof videoLoader>("watch")!;
     return (
-        <Sidebar>
-            <Await
-                resolve={data.video}
-                errorElement={<div className="empty">error loading video!</div>}
-            >
-                {videoToContent}
+        <Sidebar stacked>
+            <Await resolve={data.video}>
+                {(video: Video) => <VideoDetails video={video} />}
             </Await>
         </Sidebar>
     );
